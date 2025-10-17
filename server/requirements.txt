@@ -1,0 +1,8 @@
+Flask
+flask-socketio
+eventlet
+numpy
+scikit-learn
+python-socketio[client]
+requests
+matplotlib

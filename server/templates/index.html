@@ -1,0 +1,1250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Advanced WBAN System - Complete Implementation</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+* { box-sizing: border-box; }
+body { font-family: 'Segoe UI', Tahoma, sans-serif; margin:0; padding:0; background:#e8f4f8; }
+header { background:linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); color:#fff; padding:25px; text-align:center; box-shadow:0 4px 12px rgba(0,0,0,0.2); }
+.title { font-size:2em; font-weight:bold; margin-bottom:8px; }
+.subtitle { font-size:1em; opacity:0.95; }
+.badge { display:inline-block; background:rgba(255,255,255,0.2); padding:5px 12px; border-radius:20px; margin:5px; font-size:0.85em; }
+
+.stats-bar { background:#1a5490; color:#fff; padding:18px 25px; display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:12px; box-shadow:0 2px 8px rgba(0,0,0,0.15); }
+.stat-item { background:rgba(255,255,255,0.12); padding:12px; border-radius:10px; text-align:center; transition:0.3s; }
+.stat-item:hover { background:rgba(255,255,255,0.2); transform:translateY(-2px); }
+.stat-value { font-size:1.7em; font-weight:bold; margin-bottom:5px; }
+.stat-label { font-size:0.8em; opacity:0.95; text-transform:uppercase; letter-spacing:0.5px; }
+
+.container { display:flex; gap:20px; padding:25px; flex-wrap:wrap; }
+.nodes { flex:2; display:grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap:20px; }
+.node-card { background:#fff; border-radius:15px; padding:20px; box-shadow:0 4px 20px rgba(0,0,0,0.12); transition:0.3s; position:relative; overflow:hidden; }
+.node-card::before { content:''; position:absolute; top:0; left:0; right:0; height:5px; }
+.node-card.Safe::before { background:linear-gradient(90deg, #00c851, #007E33); }
+.node-card.Warning::before { background:linear-gradient(90deg, #ff4444, #CC0000); }
+.node-card.Attention::before { background:linear-gradient(90deg, #ffbb33, #FF8800); }
+.node-card.Isolated::before { background:linear-gradient(90deg, #9E9E9E, #616161); }
+.node-card.Isolated { opacity:0.7; filter:grayscale(50%); }
+.node-card:hover { transform:translateY(-5px); box-shadow:0 6px 25px rgba(0,0,0,0.18); }
+
+.isolation-badge { 
+    position:absolute; 
+    top:10px; 
+    right:10px; 
+    background:#f44336; 
+    color:#fff; 
+    padding:5px 12px; 
+    border-radius:15px; 
+    font-size:0.75em; 
+    font-weight:bold;
+    animation:pulse-badge 2s infinite;
+}
+@keyframes pulse-badge {
+    0%, 100% { opacity:1; transform:scale(1); }
+    50% { opacity:0.8; transform:scale(1.05); }
+}
+
+.node-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; padding-bottom:12px; border-bottom:2px solid #f0f0f0; }
+.node-title { font-size:1.4em; font-weight:bold; color:#1e3c72; }
+.status-badge { padding:6px 14px; border-radius:20px; font-size:0.85em; font-weight:bold; color:#fff; }
+.status-badge.Safe { background:#00c851; }
+.status-badge.Warning { background:#ff4444; }
+.status-badge.Attention { background:#ffbb33; }
+.status-badge.Isolated { background:#9E9E9E; }
+
+.metrics-section { margin:15px 0; }
+.section-title { font-size:1em; font-weight:bold; color:#2a5298; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+.metrics-grid { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+.metric-box { background:#f8f9fa; padding:10px; border-radius:8px; border-left:3px solid #2a5298; }
+.metric-label { font-size:0.8em; color:#666; font-weight:600; text-transform:uppercase; }
+.metric-value { font-size:1.1em; font-weight:bold; color:#333; margin-top:3px; }
+
+.prediction-panel { background:linear-gradient(135deg, #fff5e6 0%, #ffe6cc 100%); padding:12px; border-radius:10px; margin:10px 0; border:2px solid #ffbb33; }
+.risk-indicator { display:inline-block; padding:4px 10px; border-radius:15px; font-size:0.8em; font-weight:bold; color:#fff; margin-left:8px; }
+.risk-Low { background:#00c851; }
+.risk-Medium { background:#ffbb33; }
+.risk-High { background:#ff4444; }
+
+.routing-panel { background:linear-gradient(135deg, #e3f2fd 0%, #bbdefb 100%); padding:12px; border-radius:10px; margin:10px 0; border:2px solid #2196F3; }
+.health-bar { height:8px; background:#e0e0e0; border-radius:10px; overflow:hidden; margin-top:5px; }
+.health-fill { height:100%; background:linear-gradient(90deg, #4CAF50, #8BC34A); transition:width 0.5s; }
+
+.sidebar { flex:1; min-width:320px; }
+.panel { background:#fff; border-radius:15px; padding:20px; margin-bottom:20px; box-shadow:0 4px 20px rgba(0,0,0,0.1); }
+.panel-title { font-size:1.2em; font-weight:bold; color:#1e3c72; margin-bottom:15px; display:flex; align-items:center; gap:10px; }
+.alert-item { padding:10px; margin-bottom:8px; border-radius:8px; font-size:0.9em; border-left:4px solid; }
+.alert-Warning { background:#ffebee; border-color:#ff4444; }
+.alert-Attention { background:#fff8e1; border-color:#ffbb33; }
+.alert-Safe { background:#e8f5e9; border-color:#00c851; }
+
+.connection-status { display:inline-flex; align-items:center; gap:15px; margin-top:10px; }
+.status-indicator { display:inline-flex; align-items:center; gap:6px; padding:5px 12px; background:rgba(255,255,255,0.15); border-radius:20px; font-size:0.85em; transition:all 0.3s; }
+.status-dot { width:10px; height:10px; border-radius:50%; animation:pulse 2s infinite; }
+.status-dot.connected { background:#00c851; box-shadow:0 0 8px #00c851; }
+.status-dot.disconnected { background:#ff4444; box-shadow:0 0 8px #ff4444; animation:none; }
+@keyframes pulse { 0%, 100% { opacity:1; transform:scale(1); } 50% { opacity:0.7; transform:scale(1.1); } }
+</style>
+</head>
+<body>
+<header>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+        <div style="flex:1; min-width:300px;">
+            <div class="title">🏥 Advanced WBAN Monitoring System</div>
+            <div class="subtitle">Complete Paper Implementation + Predictive AI + Adaptive Routing</div>
+        </div>
+        <div class="connection-status">
+            <div class="status-indicator">
+                <span class="status-dot disconnected" id="server-status-dot"></span>
+                <span id="server-status-text">Server: Disconnected</span>
+            </div>
+            <div class="status-indicator">
+                <span class="status-dot disconnected" id="simulator-status-dot"></span>
+                <span id="simulator-status-text">Simulator: Waiting</span>
+            </div>
+        </div>
+    </div>
+    <div style="margin-top:10px;">
+        <span class="badge">✓ All Research Equations</span>
+        <span class="badge">✓ SVM + ANFIS</span>
+        <span class="badge">✓ Predictive Anomaly AI</span>
+        <span class="badge">✓ Smart Routing</span>
+    </div>
+</header>
+
+<div class="stats-bar">
+    <div class="stat-item">
+        <div class="stat-value" id="pdr-value">0%</div>
+        <div class="stat-label">PDR (Target: 97.2%)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="latency-value">0 ms</div>
+        <div class="stat-label">Latency (Target: 9.65ms)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="accuracy-value">0%</div>
+        <div class="stat-label">Accuracy (Target: 96.66%)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="nuf-value">0</div>
+        <div class="stat-label">NUF (Target: 580)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="precision-value">0%</div>
+        <div class="stat-label">Precision (Target: 91.53%)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="energy-total">5250 J</div>
+        <div class="stat-label">Total Energy (5×1050J)</div>
+    </div>
+    <div class="stat-item">
+        <div class="stat-value" id="routing-eff">0%</div>
+        <div class="stat-label">🆕 Routing Efficiency</div>
+    </div>
+    <div class="stat-item" style="cursor:pointer;" onclick="toggleIsolationPanel()">
+        <div class="stat-value" id="isolated-count">0</div>
+        <div class="stat-label">🔒 Isolated Nodes</div>
+    </div>
+    <div class="stat-item" style="cursor:pointer;" onclick="toggleAPSOPanel()">
+        <div class="stat-value" id="apso-status-value">OFF</div>
+        <div class="stat-label">🧬 APSO Optimizer</div>
+    </div>
+</div>
+
+<!-- Isolation Control Panel -->
+<div id="isolation-panel" style="display:none; background:#fff; padding:20px; margin:20px; border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,0.1);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+        <h3 style="margin:0; color:#1e3c72;">🔒 Node Isolation Control</h3>
+        <button onclick="toggleIsolationPanel()" style="background:#f44336; color:#fff; border:none; padding:8px 15px; border-radius:5px; cursor:pointer;">Close</button>
+    </div>
+    
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+        <!-- Auto-Isolation Settings -->
+        <div style="border:2px solid #2196F3; border-radius:8px; padding:15px;">
+            <h4 style="margin-top:0; color:#2196F3;">⚙️ Auto-Isolation Settings</h4>
+            
+            <label style="display:flex; align-items:center; gap:10px; margin-bottom:15px; cursor:pointer;">
+                <input type="checkbox" id="auto-isolation-toggle" onchange="toggleAutoIsolation()" checked style="width:20px; height:20px;">
+                <span style="font-weight:bold;">Enable Auto-Isolation</span>
+            </label>
+            
+            <div style="font-size:0.9em; color:#666;">
+                <p><strong>Thresholds:</strong></p>
+                <div style="display:grid; gap:8px;">
+                    <div>HR Max: <input type="number" id="threshold-hr-max" value="130" style="width:60px;"> bpm</div>
+                    <div>HR Min: <input type="number" id="threshold-hr-min" value="45" style="width:60px;"> bpm</div>
+                    <div>SpO2 Min: <input type="number" id="threshold-spo2-min" value="85" style="width:60px;"> %</div>
+                    <div>Temp Max: <input type="number" id="threshold-temp-max" value="39.0" step="0.1" style="width:60px;"> °C</div>
+                    <div>Temp Min: <input type="number" id="threshold-temp-min" value="35.0" step="0.1" style="width:60px;"> °C</div>
+                    <div>Violations: <input type="number" id="threshold-violations" value="3" style="width:60px;"> consecutive</div>
+                </div>
+                <button onclick="updateThresholds()" style="margin-top:10px; background:#4CAF50; color:#fff; border:none; padding:8px 15px; border-radius:5px; cursor:pointer;">Update Thresholds</button>
+            </div>
+        </div>
+        
+        <!-- Manual Control -->
+        <div style="border:2px solid #FF9800; border-radius:8px; padding:15px;">
+            <h4 style="margin-top:0; color:#FF9800;">🎛️ Manual Control</h4>
+            
+            <div id="isolation-controls" style="display:grid; gap:10px;">
+                <!-- Will be populated by JavaScript -->
+            </div>
+            
+            <button onclick="deisolateAllNodes()" style="margin-top:15px; background:#2196F3; color:#fff; border:none; padding:8px 15px; border-radius:5px; cursor:pointer; width:100%;">De-isolate All Nodes</button>
+        </div>
+    </div>
+    
+    <!-- Isolation History -->
+    <div style="margin-top:20px; border-top:2px solid #e0e0e0; padding-top:15px;">
+        <h4 style="color:#1e3c72;">📋 Recent Isolation Events</h4>
+        <div id="isolation-history" style="max-height:200px; overflow-y:auto; font-size:0.85em;">
+            <p style="color:#999;">No isolation events yet...</p>
+        </div>
+    </div>
+</div>
+
+<!-- APSO Feature Optimization Panel -->
+<div id="apso-panel" style="display:none; background:#fff; padding:20px; margin:20px; border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,0.1);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+        <h3 style="margin:0; color:#1e3c72;">🧬 APSO Feature Optimization</h3>
+        <button onclick="toggleAPSOPanel()" style="background:#f44336; color:#fff; border:none; padding:8px 15px; border-radius:5px; cursor:pointer;">Close</button>
+    </div>
+    
+    <div style="background:linear-gradient(135deg, #e3f2fd 0%, #bbdefb 100%); padding:15px; border-radius:8px; margin-bottom:15px; border:2px solid #2196F3;">
+        <h4 style="margin-top:0; color:#1565c0;">📖 About APSO</h4>
+        <p style="margin:0; font-size:0.9em; color:#333;">
+            <strong>Adaptive Particle Swarm Optimization</strong> optimizes feature weights to improve ML model accuracy. 
+            Features: <code>[Temperature, Heart Rate, SpO2, Motion, Dummy]</code>
+        </p>
+    </div>
+    
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+        <!-- APSO Status -->
+        <div style="border:2px solid #4CAF50; border-radius:8px; padding:15px;">
+            <h4 style="margin-top:0; color:#4CAF50;">📊 Status</h4>
+            
+            <label style="display:flex; align-items:center; gap:10px; margin-bottom:15px; cursor:pointer;">
+                <input type="checkbox" id="apso-toggle" onchange="toggleAPSO()" style="width:20px; height:20px;">
+                <span style="font-weight:bold;">Enable APSO Optimization</span>
+            </label>
+            
+            <div id="apso-status" style="font-size:0.9em; color:#666;">
+                <p><strong>Current Weights:</strong></p>
+                <div id="apso-weights" style="font-family:monospace; background:#f5f5f5; padding:10px; border-radius:4px; word-break:break-all;">
+                    Loading...
+                </div>
+                
+                <p style="margin-top:15px;"><strong>Optimization Available:</strong> <span id="apso-available">Checking...</span></p>
+            </div>
+        </div>
+        
+        <!-- APSO Actions -->
+        <div style="border:2px solid #FF9800; border-radius:8px; padding:15px;">
+            <h4 style="margin-top:0; color:#FF9800;">⚡ Actions</h4>
+            
+            <div style="display:grid; gap:10px;">
+                <!-- Quick Toggle Buttons -->
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                    <button onclick="turnAPSOOn()" style="background:#4CAF50; color:#fff; border:none; padding:10px 15px; border-radius:5px; cursor:pointer; font-weight:bold;">
+                        ✅ Turn ON
+                    </button>
+                    
+                    <button onclick="turnAPSOOff()" style="background:#f44336; color:#fff; border:none; padding:10px 15px; border-radius:5px; cursor:pointer; font-weight:bold;">
+                        ❌ Turn OFF
+                    </button>
+                </div>
+                
+                <button onclick="runAPSOOptimization()" style="background:#9C27B0; color:#fff; border:none; padding:10px 15px; border-radius:5px; cursor:pointer; font-weight:bold;">
+                    🔄 Run Optimization
+                </button>
+                
+                <button onclick="resetAPSOWeights()" style="background:#FF5722; color:#fff; border:none; padding:10px 15px; border-radius:5px; cursor:pointer;">
+                    🔃 Reset to Default
+                </button>
+                
+                <button onclick="loadAPSOWeights()" style="background:#2196F3; color:#fff; border:none; padding:10px 15px; border-radius:5px; cursor:pointer;">
+                    📥 Refresh Status
+                </button>
+            </div>
+            
+            <div style="margin-top:15px; padding:10px; background:#fff3cd; border:1px solid #ffc107; border-radius:4px; font-size:0.85em;">
+                <strong>⚠️ Note:</strong> Optimization runs via terminal: <code>python apso_optimizer.py</code>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Optimization History -->
+    <div style="margin-top:20px; border-top:2px solid #e0e0e0; padding-top:15px;">
+        <h4 style="color:#1e3c72;">📈 Optimization History</h4>
+        <div id="apso-history" style="max-height:200px; overflow-y:auto; font-size:0.85em;">
+            <p style="color:#999;">No optimization runs yet...</p>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <div class="nodes" id="nodes"></div>
+    
+    <div class="sidebar">
+        <div class="panel">
+            <div class="panel-title">📊 Network Performance</div>
+            <canvas id="perfChart" width="300" height="180"></canvas>
+            
+            <!-- DEBUG PANEL -->
+            <div style="margin-top: 12px; padding: 10px; background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); border-radius: 6px; border-left: 4px solid #6c757d; font-size: 0.85em;">
+                <div style="font-weight: bold; margin-bottom: 8px; color: #495057;">🔍 Live Data Monitor</div>
+                <div style="display: grid; gap: 6px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span>🟢 PDR:</span>
+                        <strong id="debug-pdr" style="color: #00c851; font-size: 1.1em;">--%</strong>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span>🔵 Accuracy:</span>
+                        <strong id="debug-acc" style="color: #2196F3; font-size: 1.1em;">--%</strong>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <span>🟠 Precision:</span>
+                        <strong id="debug-prec" style="color: #ff9800; font-size: 1.1em;">--%</strong>
+                    </div>
+                    <div style="margin-top: 6px; padding-top: 6px; border-top: 1px solid #dee2e6; font-size: 0.9em; color: #6c757d;">
+                        <div id="debug-info">Waiting for data...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="panel">
+            <div class="panel-title">🚨 Recent Alerts</div>
+            <div id="alerts"></div>
+        </div>
+        
+        <div class="panel">
+            <div class="panel-title">🔮 Predictive Intelligence</div>
+            <div id="predictions" style="font-size:0.9em;"></div>
+        </div>
+        
+        <div class="panel">
+            <div class="panel-title">🔄 Adaptive Routing Map</div>
+            <canvas id="routingChart" width="300" height="200"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+const NODE_INFO = [
+    {name:"Chest", icon:"🫀"},
+    {name:"Wrist", icon:"⌚"},
+    {name:"Arm", icon:"💪"},
+    {name:"Leg", icon:"🦵"},
+    {name:"Head", icon:"🧠"}
+];
+
+const nodes = {};
+const socket = io('http://127.0.0.1:5000');
+
+// Create node cards
+for(let i=0; i<5; i++){
+    const info = NODE_INFO[i];
+    const card = document.createElement('div');
+    card.className='node-card Safe';
+    card.id=`node_${i}`;
+
+    card.innerHTML = `
+        <div class="node-header">
+            <div class="node-title">${info.icon} ${info.name} Node</div>
+            <div class="status-badge Safe" id="status_${i}">Safe</div>
+        </div>
+        
+        <div class="metrics-section">
+            <div class="section-title">💓 Vital Signs</div>
+            <div class="metrics-grid">
+                <div class="metric-box">
+                    <div class="metric-label">Heart Rate</div>
+                    <div class="metric-value" id="hr_${i}">0 bpm</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-label">SpO₂</div>
+                    <div class="metric-value" id="spo2_${i}">0%</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-label">Temperature</div>
+                    <div class="metric-value" id="temp_${i}">0°C</div>
+                </div>
+                <div class="metric-box">
+                    <div class="metric-label">Motion</div>
+                    <div class="metric-value" id="motion_${i}">0</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="metrics-section">
+            <div class="section-title">📐 Research Paper Metrics (Equations 1-9)</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:0.85em;">
+                <div>Weight Metric (W<sub>i</sub>): <strong id="weight_${i}">0.0000</strong></div>
+                <div>Hyper Index (h<sub>i</sub>): <strong id="hyper_${i}">0.0000</strong></div>
+                <div>Sensor Index (E<sub>i</sub>): <strong id="sensor_${i}">0.0000</strong></div>
+                <div>Kappa Factor (k): <strong id="kappa_${i}">0.0000</strong></div>
+                <div>Kinetic Factor (α): <strong id="kinetic_${i}">0.0000</strong></div>
+                <div>IF Features: <strong id="if_${i}">0.0000</strong></div>
+                <div>NUF: <strong id="nuf_${i}">0.00</strong></div>
+                <div>Precision: <strong id="precision_${i}">0.00%</strong></div>
+            </div>
+            <div style="margin-top:8px;">
+                <div>Energy: <strong id="energy_${i}">1050</strong> J | 
+                TX: <strong id="tx_${i}">0</strong> | 
+                RTX: <strong id="rtx_${i}">0</strong></div>
+            </div>
+        </div>
+        
+        <div class="prediction-panel" id="prediction_${i}">
+            <div style="font-weight:bold; margin-bottom:8px;">🔮 EXTRA #1: Predictive Anomaly Detection</div>
+            <div style="font-size:0.9em;">
+                <div>Risk Score: <strong id="risk_score_${i}">0%</strong> 
+                     <span class="risk-indicator risk-Low" id="risk_level_${i}">Low</span></div>
+                <div style="margin-top:5px;">Predicted HR: <strong id="pred_hr_${i}">-</strong> | 
+                     Predicted SpO₂: <strong id="pred_spo2_${i}">-</strong></div>
+                <div id="risk_factors_${i}" style="margin-top:5px; font-size:0.85em; color:#666;"></div>
+            </div>
+        </div>
+        
+        <div class="routing-panel" id="routing_${i}">
+            <div style="font-weight:bold; margin-bottom:8px;">🔄 EXTRA #2: Adaptive Routing</div>
+            <div style="font-size:0.9em;">
+                <div>Node Health: <strong id="health_${i}">100%</strong></div>
+                <div class="health-bar"><div class="health-fill" id="health_bar_${i}" style="width:100%"></div></div>
+                <div style="margin-top:5px;">Optimal Route: <strong id="route_${i}">-</strong></div>
+            </div>
+        </div>
+        
+        <div style="margin-top:10px; font-size:0.85em; color:#666;">
+            Interference: <strong id="int_${i}">0</strong> | 
+            Trust: <strong id="trust_${i}">100%</strong> | 
+            Link: <strong id="link_${i}">1.00</strong> | 
+            Latency: <strong id="lat_${i}">0ms</strong>
+        </div>
+    `;
+    document.getElementById('nodes').appendChild(card);
+    
+    nodes[`node_${i}`] = { card: card };
+}
+
+// Performance Chart
+const perfCtx = document.getElementById('perfChart').getContext('2d');
+const perfChart = new Chart(perfCtx, {
+    type: 'line',
+    data: {
+        labels: [],
+        datasets: [
+            { 
+                label: 'PDR %', 
+                data: [], 
+                borderColor: '#00c851',
+                backgroundColor: 'rgba(0, 200, 81, 0.2)',
+                borderWidth: 4,  // THICKEST - Very prominent
+                borderDash: [],  // Solid line
+                tension: 0.4, 
+                fill: true,
+                pointRadius: 6,  // Larger points
+                pointHoverRadius: 8,
+                pointStyle: 'circle',
+                pointBackgroundColor: '#00c851',
+                pointBorderColor: '#fff',
+                pointBorderWidth: 3,
+                order: 1  // Draw first (bottom layer)
+            },
+            { 
+                label: 'Accuracy %', 
+                data: [], 
+                borderColor: '#2196F3',
+                backgroundColor: 'rgba(33, 150, 243, 0.15)',
+                borderWidth: 3,  // Medium thick
+                borderDash: [10, 5],  // Longer dashes
+                tension: 0.4, 
+                fill: true,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                pointStyle: 'rect',  // Square points
+                pointBackgroundColor: '#2196F3',
+                pointBorderColor: '#fff',
+                pointBorderWidth: 3,
+                order: 2  // Draw second (middle layer)
+            },
+            { 
+                label: 'Precision %', 
+                data: [], 
+                borderColor: '#ff9800',
+                backgroundColor: 'rgba(255, 152, 0, 0.15)',
+                borderWidth: 3,  // Medium thick
+                borderDash: [3, 3],  // Short dashes (dotted effect)
+                tension: 0.4, 
+                fill: true,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                pointStyle: 'triangle',  // Triangle points
+                pointBackgroundColor: '#ff9800',
+                pointBorderColor: '#fff',
+                pointBorderWidth: 3,
+                order: 3  // Draw last (top layer)
+            }
+        ]
+    },
+    options: { 
+        responsive: true,
+        maintainAspectRatio: true,
+        interaction: {
+            mode: 'index',
+            intersect: false
+        },
+        plugins: {
+            legend: {
+                display: true,
+                position: 'top',
+                labels: {
+                    usePointStyle: true,  // Use actual point shapes in legend
+                    boxWidth: 20,
+                    padding: 12,
+                    font: {
+                        size: 11,
+                        weight: 'bold'
+                    },
+                    generateLabels: function(chart) {
+                        const datasets = chart.data.datasets;
+                        return datasets.map((dataset, i) => ({
+                            text: dataset.label,
+                            fillStyle: dataset.borderColor,
+                            strokeStyle: dataset.borderColor,
+                            lineWidth: dataset.borderWidth,
+                            lineDash: dataset.borderDash,
+                            pointStyle: dataset.pointStyle,
+                            hidden: !chart.isDatasetVisible(i),
+                            datasetIndex: i
+                        }));
+                    }
+                }
+            },
+            tooltip: {
+                enabled: true,
+                mode: 'index',
+                intersect: false,
+                backgroundColor: 'rgba(0, 0, 0, 0.85)',
+                padding: 12,
+                titleFont: {
+                    size: 13,
+                    weight: 'bold'
+                },
+                bodyFont: {
+                    size: 12
+                },
+                callbacks: {
+                    label: function(context) {
+                        let label = context.dataset.label || '';
+                        if (label) {
+                            label += ': ';
+                        }
+                        label += context.parsed.y.toFixed(2) + '%';
+                        return label;
+                    }
+                }
+            }
+        },
+        scales: { 
+            y: { 
+                min: 50,  // Full range from 50-100 for maximum visibility
+                max: 100,
+                ticks: {
+                    stepSize: 5,  // Intervals of 5: 50, 55, 60... 95, 100
+                    callback: function(value) {
+                        return value + '%';
+                    },
+                    font: {
+                        size: 10,
+                        weight: 'bold'
+                    }
+                },
+                grid: {
+                    color: 'rgba(0, 0, 0, 0.08)',
+                    lineWidth: 1
+                },
+                title: {
+                    display: true,
+                    text: 'Performance (%)',
+                    font: {
+                        size: 11,
+                        weight: 'bold'
+                    }
+                }
+            },
+            x: {
+                display: false,
+                grid: {
+                    display: false
+                }
+            }
+        },
+        elements: {
+            line: {
+                borderJoinStyle: 'round',
+                borderCapStyle: 'round'
+            },
+            point: {
+                hoverBorderWidth: 3
+            }
+        },
+        animation: {
+            duration: 300  // Faster animation for real-time
+        }
+    }
+});
+
+// Routing Chart
+const routingCtx = document.getElementById('routingChart').getContext('2d');
+const routingChart = new Chart(routingCtx, {
+    type: 'radar',
+    data: {
+        labels: ['Chest', 'Wrist', 'Arm', 'Leg', 'Head'],
+        datasets: [{
+            label: 'Node Health Score',
+            data: [100, 100, 100, 100, 100],
+            backgroundColor: 'rgba(33, 150, 243, 0.2)',
+            borderColor: '#2196F3',
+            borderWidth: 2,
+            pointBackgroundColor: '#2196F3',
+            pointBorderColor: '#fff',
+            pointRadius: 5,
+            pointHoverRadius: 7
+        }]
+    },
+    options: { 
+        responsive: true, 
+        maintainAspectRatio: true,
+        scales: { 
+            r: { 
+                min: 0, 
+                max: 100,
+                ticks: {
+                    stepSize: 20
+                }
+            } 
+        },
+        plugins: {
+            legend: {
+                display: true,
+                position: 'top'
+            }
+        }
+    }
+});
+
+// Connection status tracking
+let serverConnected = false;
+let simulatorConnected = false;
+let lastDataTime = Date.now();
+
+// Update connection status display
+function updateConnectionStatus() {
+    const serverDot = document.getElementById('server-status-dot');
+    const serverText = document.getElementById('server-status-text');
+    const simDot = document.getElementById('simulator-status-dot');
+    const simText = document.getElementById('simulator-status-text');
+    
+    if(serverConnected) {
+        serverDot.className = 'status-dot connected';
+        serverText.textContent = 'Server: Connected ✓';
+    } else {
+        serverDot.className = 'status-dot disconnected';
+        serverText.textContent = 'Server: Disconnected ✗';
+    }
+    
+    if(simulatorConnected) {
+        simDot.className = 'status-dot connected';
+        simText.textContent = 'Simulator: Active ✓';
+    } else {
+        simDot.className = 'status-dot disconnected';
+        simText.textContent = 'Simulator: Waiting ✗';
+    }
+}
+
+// Socket connection events
+socket.on('connect', () => {
+    console.log('✅ Connected to server');
+    serverConnected = true;
+    updateConnectionStatus();
+    
+    // Load APSO status on connection
+    setTimeout(() => {
+        loadAPSOWeights();
+    }, 1000);
+});
+
+socket.on('disconnect', () => {
+    console.log('❌ Disconnected from server');
+    serverConnected = false;
+    simulatorConnected = false;
+    updateConnectionStatus();
+});
+
+// Check simulator activity (if we receive data, simulator is active)
+setInterval(() => {
+    const timeSinceLastData = Date.now() - lastDataTime;
+    if(timeSinceLastData < 5000) { // If data received in last 5 seconds
+        simulatorConnected = true;
+    } else {
+        simulatorConnected = false;
+    }
+    updateConnectionStatus();
+}, 1000);
+
+// Socket handlers
+socket.on('update_dashboard', data => {
+    lastDataTime = Date.now(); // Update last data timestamp
+    
+    const nodeId = data.node.split('_')[1];
+    const card = nodes[data.node].card;
+    
+    // Check if node is isolated - skip normal updates but show vitals
+    if(data.isolated) {
+        // Update vitals only for isolated nodes
+        document.getElementById(`hr_${nodeId}`).textContent = (data.vitals?.hr || 0) + ' bpm';
+        document.getElementById(`spo2_${nodeId}`).textContent = (data.vitals?.spo2 || 0) + '%';
+        document.getElementById(`temp_${nodeId}`).textContent = (data.vitals?.temp || 0) + '°C';
+        document.getElementById(`motion_${nodeId}`).textContent = (data.vitals?.motion || 0);
+        return; // Skip further processing
+    }
+    
+    // Update vitals
+    document.getElementById(`hr_${nodeId}`).textContent = data.heart_rate + ' bpm';
+    document.getElementById(`spo2_${nodeId}`).textContent = data.spo2 + '%';
+    document.getElementById(`temp_${nodeId}`).textContent = data.temp + '°C';
+    document.getElementById(`motion_${nodeId}`).textContent = data.motion;
+    
+    // Update paper metrics
+    if(data.advanced_metrics) {
+        const am = data.advanced_metrics;
+        document.getElementById(`weight_${nodeId}`).textContent = am.weight_metric;
+        document.getElementById(`hyper_${nodeId}`).textContent = am.hyper_index;
+        document.getElementById(`sensor_${nodeId}`).textContent = am.sensor_index;
+        document.getElementById(`kappa_${nodeId}`).textContent = am.kappa_factor;
+        document.getElementById(`kinetic_${nodeId}`).textContent = am.kinetic_factor;
+        document.getElementById(`if_${nodeId}`).textContent = am.interference_features;
+        document.getElementById(`nuf_${nodeId}`).textContent = am.nuf;
+        document.getElementById(`precision_${nodeId}`).textContent = am.precision + '%';
+        document.getElementById(`energy_${nodeId}`).textContent = am.energy_joules.toFixed(2);
+        document.getElementById(`tx_${nodeId}`).textContent = am.transmitted_packets;
+        document.getElementById(`rtx_${nodeId}`).textContent = am.retransmitted_packets;
+    }
+    
+    // EXTRA #1: Predictive Anomaly
+    if(data.predictive_anomaly) {
+        const pa = data.predictive_anomaly;
+        document.getElementById(`risk_score_${nodeId}`).textContent = pa.risk_score + '%';
+        const riskLevelEl = document.getElementById(`risk_level_${nodeId}`);
+        riskLevelEl.textContent = pa.risk_level;
+        riskLevelEl.className = `risk-indicator risk-${pa.risk_level}`;
+        document.getElementById(`pred_hr_${nodeId}`).textContent = pa.predicted_hr + ' bpm';
+        document.getElementById(`pred_spo2_${nodeId}`).textContent = pa.predicted_spo2 + '%';
+        document.getElementById(`risk_factors_${nodeId}`).textContent = 
+            pa.risk_factors.length > 0 ? '⚠️ ' + pa.risk_factors.join(', ') : '✓ No risk factors';
+    }
+    
+    // EXTRA #2: Adaptive Routing
+    if(data.adaptive_routing) {
+        const ar = data.adaptive_routing;
+        document.getElementById(`health_${nodeId}`).textContent = ar.node_health + '%';
+        document.getElementById(`health_bar_${nodeId}`).style.width = ar.node_health + '%';
+        
+        // Update health bar color based on health score
+        const healthBar = document.getElementById(`health_bar_${nodeId}`);
+        if(ar.node_health > 70) {
+            healthBar.style.background = 'linear-gradient(90deg, #4CAF50, #8BC34A)';
+        } else if(ar.node_health > 40) {
+            healthBar.style.background = 'linear-gradient(90deg, #FFC107, #FF9800)';
+        } else {
+            healthBar.style.background = 'linear-gradient(90deg, #F44336, #E91E63)';
+        }
+        
+        document.getElementById(`route_${nodeId}`).textContent = 
+            ar.optimal_routes ? ar.optimal_routes.join(' → ') : 'Direct';
+        
+        // Update routing chart - ensure proper index conversion
+        const nodeIndex = parseInt(nodeId);
+        if(!isNaN(nodeIndex) && nodeIndex >= 0 && nodeIndex < 5) {
+            routingChart.data.datasets[0].data[nodeIndex] = ar.node_health;
+            routingChart.update('none'); // Update without animation for smooth real-time updates
+        }
+    }
+    
+    // Update status
+    document.getElementById(`status_${nodeId}`).textContent = data.status;
+    document.getElementById(`status_${nodeId}`).className = `status-badge ${data.status}`;
+    card.className = `node-card ${data.status}`;
+    
+    // Other metrics
+    document.getElementById(`int_${nodeId}`).textContent = data.interference;
+    document.getElementById(`trust_${nodeId}`).textContent = (data.trust_score * 100).toFixed(0) + '%';
+    document.getElementById(`link_${nodeId}`).textContent = data.link_weight;
+    document.getElementById(`lat_${nodeId}`).textContent = data.latency + 'ms';
+});
+
+socket.on('update_stats', stats => {
+    // 🔍 DEBUG LOGGING - Console
+    console.log('📊 Chart Update Received:', {
+        PDR: stats.pdr,
+        Accuracy: stats.accuracy,
+        Precision: stats.precision,
+        Difference_PDR_Accuracy: Math.abs(stats.pdr - stats.accuracy).toFixed(2),
+        Difference_PDR_Precision: Math.abs(stats.pdr - stats.precision).toFixed(2)
+    });
+
+    document.getElementById('pdr-value').textContent = stats.pdr + '%';
+    document.getElementById('latency-value').textContent = stats.avg_latency + ' ms';
+    document.getElementById('accuracy-value').textContent = stats.accuracy + '%';
+    document.getElementById('nuf-value').textContent = stats.nuf || 0;
+    document.getElementById('precision-value').textContent = stats.precision || 0 + '%';
+    document.getElementById('energy-total').textContent = stats.total_energy.toFixed(2) + ' J';
+    document.getElementById('routing-eff').textContent = stats.routing_efficiency + '%';
+    
+    // 🔍 DEBUG PANEL - Update Live Monitor
+    document.getElementById('debug-pdr').textContent = stats.pdr.toFixed(2) + '%';
+    document.getElementById('debug-acc').textContent = stats.accuracy.toFixed(2) + '%';
+    document.getElementById('debug-prec').textContent = stats.precision.toFixed(2) + '%';
+    
+    const pdrAccDiff = Math.abs(stats.pdr - stats.accuracy);
+    const pdrPrecDiff = Math.abs(stats.pdr - stats.precision);
+    const accPrecDiff = Math.abs(stats.accuracy - stats.precision);
+    
+    let debugMsg = `Δ PDR-Acc: ${pdrAccDiff.toFixed(2)}% | Δ PDR-Prec: ${pdrPrecDiff.toFixed(2)}% | Δ Acc-Prec: ${accPrecDiff.toFixed(2)}%`;
+    if (pdrAccDiff < 2 && pdrPrecDiff < 2 && accPrecDiff < 2) {
+        debugMsg += ' ⚠️ Lines overlapping!';
+    }
+    document.getElementById('debug-info').textContent = debugMsg;
+    
+    // Update performance chart
+    if(perfChart.data.labels.length > 30) {
+        perfChart.data.labels.shift();
+        perfChart.data.datasets.forEach(ds => ds.data.shift());
+    }
+    perfChart.data.labels.push('');
+    perfChart.data.datasets[0].data.push(stats.pdr);
+    perfChart.data.datasets[1].data.push(stats.accuracy);
+    perfChart.data.datasets[2].data.push(stats.precision || 90);
+    perfChart.update();
+    
+    // 🔍 DEBUG - Verify chart data
+    console.log('📈 Chart Data State:', {
+        PDR_Data: perfChart.data.datasets[0].data.slice(-3),
+        Accuracy_Data: perfChart.data.datasets[1].data.slice(-3),
+        Precision_Data: perfChart.data.datasets[2].data.slice(-3)
+    });
+});
+
+socket.on('update_alerts', alerts => {
+    const alertsDiv = document.getElementById('alerts');
+    alertsDiv.innerHTML = '';
+    alerts.slice(-8).reverse().forEach(a => {
+        const div = document.createElement('div');
+        div.className = `alert-item alert-${a.severity}`;
+        div.innerHTML = `<strong>${a.node}</strong>: ${a.message}`;
+        alertsDiv.appendChild(div);
+    });
+});
+
+// ============ ISOLATION SYSTEM ============
+let isolatedNodes = new Set();
+let autoIsolatedNodes = new Set();
+
+// Toggle isolation panel
+function toggleIsolationPanel() {
+    const panel = document.getElementById('isolation-panel');
+    panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    
+    if(panel.style.display === 'block') {
+        updateIsolationControls();
+        socket.emit('get_isolation_status');
+        socket.emit('get_isolation_history');
+    }
+}
+
+// Update manual isolation controls
+function updateIsolationControls() {
+    const controlsDiv = document.getElementById('isolation-controls');
+    controlsDiv.innerHTML = '';
+    
+    NODE_INFO.forEach((info, i) => {
+        const nodeId = `node_${i}`;
+        const isIsolated = isolatedNodes.has(nodeId) || autoIsolatedNodes.has(nodeId);
+        const isAuto = autoIsolatedNodes.has(nodeId);
+        
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:8px; background:#f5f5f5; border-radius:5px;';
+        
+        div.innerHTML = `
+            <span style="font-weight:bold;">${info.icon} ${info.name}</span>
+            <div>
+                ${isAuto ? '<span style="color:#FF9800; font-size:0.8em; margin-right:10px;">AUTO</span>' : ''}
+                <button onclick="toggleNodeIsolation('${nodeId}')" 
+                        style="background:${isIsolated ? '#4CAF50' : '#f44336'}; color:#fff; border:none; padding:5px 12px; border-radius:4px; cursor:pointer;">
+                    ${isIsolated ? 'De-isolate' : 'Isolate'}
+                </button>
+            </div>
+        `;
+        
+        controlsDiv.appendChild(div);
+    });
+}
+
+// Toggle node isolation
+function toggleNodeIsolation(nodeId) {
+    const isIsolated = isolatedNodes.has(nodeId) || autoIsolatedNodes.has(nodeId);
+    
+    if(isIsolated) {
+        socket.emit('deisolate_node', { node_id: nodeId });
+    } else {
+        socket.emit('isolate_node', { node_id: nodeId, reason: 'Manual isolation by user' });
+    }
+}
+
+// De-isolate all nodes
+function deisolateAllNodes() {
+    const allNodes = ['node_0', 'node_1', 'node_2', 'node_3', 'node_4'];
+    allNodes.forEach(nodeId => {
+        if(isolatedNodes.has(nodeId) || autoIsolatedNodes.has(nodeId)) {
+            socket.emit('deisolate_node', { node_id: nodeId });
+        }
+    });
+}
+
+// Toggle auto-isolation
+function toggleAutoIsolation() {
+    socket.emit('toggle_auto_isolation');
+}
+
+// Update thresholds
+function updateThresholds() {
+    const thresholds = {
+        hr_max: parseInt(document.getElementById('threshold-hr-max').value),
+        hr_min: parseInt(document.getElementById('threshold-hr-min').value),
+        spo2_min: parseInt(document.getElementById('threshold-spo2-min').value),
+        temp_max: parseFloat(document.getElementById('threshold-temp-max').value),
+        temp_min: parseFloat(document.getElementById('threshold-temp-min').value),
+        consecutive_violations: parseInt(document.getElementById('threshold-violations').value)
+    };
+    
+    socket.emit('update_thresholds', { thresholds });
+    alert('✅ Thresholds updated successfully!');
+}
+
+// Socket event handlers for isolation
+socket.on('node_isolated', data => {
+    const nodeId = data.node_id;
+    const nodeIndex = parseInt(nodeId.split('_')[1]);
+    
+    if(data.auto) {
+        autoIsolatedNodes.add(nodeId);
+    } else {
+        isolatedNodes.add(nodeId);
+    }
+    
+    // Update node card appearance
+    const card = document.getElementById(nodeId);
+    if(card) {
+        card.className = 'node-card Isolated';
+        
+        // Add isolation badge if not exists
+        if(!card.querySelector('.isolation-badge')) {
+            const badge = document.createElement('div');
+            badge.className = 'isolation-badge';
+            badge.textContent = data.auto ? '🔒 AUTO-ISOLATED' : '🔒 ISOLATED';
+            card.appendChild(badge);
+        }
+        
+        const statusBadge = document.getElementById(`status_${nodeIndex}`);
+        if(statusBadge) {
+            statusBadge.textContent = 'Isolated';
+            statusBadge.className = 'status-badge Isolated';
+        }
+    }
+    
+    // Update isolated count
+    document.getElementById('isolated-count').textContent = 
+        isolatedNodes.size + autoIsolatedNodes.size;
+    
+    // Update controls if panel is open
+    if(document.getElementById('isolation-panel').style.display === 'block') {
+        updateIsolationControls();
+    }
+    
+    console.log(`🔒 Node ${nodeId} isolated (${data.auto ? 'AUTO' : 'MANUAL'}): ${data.reason}`);
+});
+
+socket.on('node_deisolated', data => {
+    const nodeId = data.node_id;
+    const nodeIndex = parseInt(nodeId.split('_')[1]);
+    
+    isolatedNodes.delete(nodeId);
+    autoIsolatedNodes.delete(nodeId);
+    
+    // Restore node card appearance
+    const card = document.getElementById(nodeId);
+    if(card) {
+        card.className = 'node-card Safe';
+        
+        // Remove isolation badge
+        const badge = card.querySelector('.isolation-badge');
+        if(badge) {
+            badge.remove();
+        }
+        
+        const statusBadge = document.getElementById(`status_${nodeIndex}`);
+        if(statusBadge) {
+            statusBadge.textContent = 'Safe';
+            statusBadge.className = 'status-badge Safe';
+        }
+    }
+    
+    // Update isolated count
+    document.getElementById('isolated-count').textContent = 
+        isolatedNodes.size + autoIsolatedNodes.size;
+    
+    // Update controls if panel is open
+    if(document.getElementById('isolation-panel').style.display === 'block') {
+        updateIsolationControls();
+    }
+    
+    console.log(`🔓 Node ${nodeId} de-isolated`);
+});
+
+socket.on('isolation_status_update', status => {
+    isolatedNodes = new Set(status.isolated_nodes);
+    autoIsolatedNodes = new Set(status.auto_isolated_nodes);
+    
+    // Update isolated count
+    document.getElementById('isolated-count').textContent = status.total_isolated;
+    
+    // Update auto-isolation toggle
+    const toggle = document.getElementById('auto-isolation-toggle');
+    if(toggle) {
+        toggle.checked = status.auto_isolation_enabled;
+    }
+    
+    // Update controls if panel is open
+    if(document.getElementById('isolation-panel').style.display === 'block') {
+        updateIsolationControls();
+    }
+});
+
+socket.on('auto_isolation_toggled', data => {
+    const toggle = document.getElementById('auto-isolation-toggle');
+    if(toggle) {
+        toggle.checked = data.enabled;
+    }
+    console.log(`🔧 Auto-isolation ${data.enabled ? 'ENABLED' : 'DISABLED'}`);
+});
+
+socket.on('isolation_history', data => {
+    const historyDiv = document.getElementById('isolation-history');
+    
+    if(data.history.length === 0) {
+        historyDiv.innerHTML = '<p style="color:#999;">No isolation events yet...</p>';
+        return;
+    }
+    
+    let html = '';
+    data.history.slice(-20).reverse().forEach(event => {
+        const time = new Date(event.timestamp).toLocaleTimeString();
+        const icon = event.action === 'isolate' ? '🔒' : '🔓';
+        const color = event.action === 'isolate' ? '#f44336' : '#4CAF50';
+        const autoTag = event.auto ? ' <span style="background:#FF9800; color:#fff; padding:2px 6px; border-radius:3px; font-size:0.75em;">AUTO</span>' : '';
+        
+        html += `
+            <div style="padding:6px; margin:4px 0; background:#f9f9f9; border-left:3px solid ${color}; border-radius:3px;">
+                ${icon} <strong>${event.node_id}</strong> - ${event.action}d at ${time}${autoTag}
+                ${event.reason ? `<br><span style="font-size:0.85em; color:#666;">${event.reason}</span>` : ''}
+            </div>
+        `;
+    });
+    
+    historyDiv.innerHTML = html;
+});
+
+// ============ APSO FUNCTIONS ============
+
+function toggleAPSOPanel() {
+    const panel = document.getElementById('apso-panel');
+    if(panel.style.display === 'none') {
+        panel.style.display = 'block';
+        loadAPSOWeights(); // Load current status when opening
+    } else {
+        panel.style.display = 'none';
+    }
+}
+
+function toggleAPSO() {
+    const enabled = document.getElementById('apso-toggle').checked;
+    console.log('🔄 Toggling APSO:', enabled ? 'ON' : 'OFF');
+    socket.emit('toggle_apso', {enabled: enabled});
+}
+
+function turnAPSOOn() {
+    console.log('✅ Turning APSO ON...');
+    document.getElementById('apso-toggle').checked = true;
+    // Update UI immediately for instant feedback
+    document.getElementById('apso-status-value').textContent = 'ON';
+    document.getElementById('apso-status-value').style.color = '#4CAF50';
+    socket.emit('toggle_apso', {enabled: true});
+}
+
+function turnAPSOOff() {
+    console.log('❌ Turning APSO OFF...');
+    document.getElementById('apso-toggle').checked = false;
+    // Update UI immediately for instant feedback
+    document.getElementById('apso-status-value').textContent = 'OFF';
+    document.getElementById('apso-status-value').style.color = '#f44336';
+    socket.emit('toggle_apso', {enabled: false});
+}
+
+function loadAPSOWeights() {
+    console.log('📥 Requesting APSO status...');
+    // Show loading indicator
+    const weightsEl = document.getElementById('apso-weights');
+    const originalText = weightsEl.textContent;
+    weightsEl.textContent = 'Loading...';
+    weightsEl.style.color = '#FFA500';
+    
+    socket.emit('get_apso_status');
+    
+    // Restore color after a moment (will be updated by response)
+    setTimeout(() => {
+        if(weightsEl.textContent === 'Loading...') {
+            weightsEl.textContent = originalText;
+            weightsEl.style.color = '';
+        }
+    }, 2000);
+}
+
+function runAPSOOptimization() {
+    if(confirm('APSO optimization should be run via terminal for best results.\n\nRun: python apso_optimizer.py\n\nContinue with online version (limited)?')) {
+        console.log('🔄 Starting APSO optimization...');
+        socket.emit('run_apso_optimization');
+    }
+}
+
+function resetAPSOWeights() {
+    if(confirm('Reset APSO weights to default (all 1.0)?')) {
+        console.log('🔃 Resetting APSO weights to default...');
+        
+        // Show immediate feedback
+        const weightsEl = document.getElementById('apso-weights');
+        weightsEl.textContent = 'Resetting...';
+        weightsEl.style.color = '#FFA500';
+        
+        socket.emit('set_apso_weights', {weights: [1.0, 1.0, 1.0, 1.0, 1.0]});
+    }
+}
+
+// APSO Socket Listeners
+
+socket.on('apso_toggled', data => {
+    console.log('✅ APSO toggled:', data);
+    document.getElementById('apso-toggle').checked = data.enabled;
+    document.getElementById('apso-status-value').textContent = data.enabled ? 'ON' : 'OFF';
+    document.getElementById('apso-status-value').style.color = data.enabled ? '#4CAF50' : '#f44336';
+    
+    if(data.weights) {
+        const weightsStr = data.weights.map(w => w.toFixed(3)).join(', ');
+        document.getElementById('apso-weights').textContent = `[${weightsStr}]`;
+    }
+});
+
+socket.on('apso_status_update', data => {
+    console.log('📊 APSO status update:', data);
+    document.getElementById('apso-toggle').checked = data.enabled;
+    document.getElementById('apso-status-value').textContent = data.enabled ? 'ON' : 'OFF';
+    document.getElementById('apso-status-value').style.color = data.enabled ? '#4CAF50' : '#f44336';
+    document.getElementById('apso-available').textContent = data.available ? '✅ Yes' : '❌ No';
+    document.getElementById('apso-available').style.color = data.available ? '#4CAF50' : '#f44336';
+    
+    if(data.weights && data.weights.length > 0) {
+        const weightsStr = data.weights.map(w => w.toFixed(3)).join(', ');
+        document.getElementById('apso-weights').textContent = `[${weightsStr}]`;
+    } else {
+        document.getElementById('apso-weights').textContent = 'Default: [1.0, 1.0, 1.0, 1.0, 1.0]';
+    }
+    
+    // Update history
+    const historyDiv = document.getElementById('apso-history');
+    if(data.history && data.history.length > 0) {
+        let html = '';
+        data.history.slice(-10).reverse().forEach(opt => {
+            const time = new Date(opt.timestamp).toLocaleTimeString();
+            const weights = opt.weights.map(w => w.toFixed(2)).join(', ');
+            
+            html += `
+                <div style="padding:6px; margin:4px 0; background:#f9f9f9; border-left:3px solid #4CAF50; border-radius:3px;">
+                    🔄 <strong>${time}</strong> - Fitness: ${opt.best_fitness.toFixed(2)}%
+                    <br><span style="font-size:0.85em; color:#666;">Weights: [${weights}]</span>
+                </div>
+            `;
+        });
+        historyDiv.innerHTML = html;
+    } else {
+        historyDiv.innerHTML = '<p style="color:#999;">No optimization runs yet...</p>';
+    }
+});
+
+socket.on('apso_weights_updated', data => {
+    console.log('✅ APSO weights updated:', data);
+    if(data.success) {
+        const weightsStr = data.weights.map(w => w.toFixed(3)).join(', ');
+        document.getElementById('apso-weights').textContent = `[${weightsStr}]`;
+        alert('✅ APSO weights updated successfully!');
+        // Refresh full status to ensure everything is in sync
+        setTimeout(() => loadAPSOWeights(), 100);
+    }
+});
+
+socket.on('apso_optimization_started', data => {
+    console.log('🔄 APSO optimization started:', data);
+    alert('🔄 ' + data.message);
+});
+
+socket.on('apso_optimization_complete', data => {
+    console.log('✅ APSO optimization complete:', data);
+    alert('✅ ' + data.message);
+    loadAPSOWeights(); // Refresh status
+});
+
+socket.on('apso_error', data => {
+    console.error('❌ APSO error:', data);
+    alert('❌ Error: ' + data.message);
+});
+
+socket.on('thresholds_updated', data => {
+    console.log('🔧 Thresholds updated:', data.thresholds);
+});
+
+// Predictions summary
+setInterval(() => {
+    const predsDiv = document.getElementById('predictions');
+    let html = '<div style="font-size:0.85em;">';
+    for(let i=0; i<5; i++) {
+        const riskEl = document.getElementById(`risk_score_${i}`);
+        if(riskEl) {
+            const risk = parseInt(riskEl.textContent);
+            if(risk > 50) {
+                html += `<div style="padding:5px; margin:3px 0; background:#fff3cd; border-radius:5px;">
+                    ⚠️ ${NODE_INFO[i].name}: ${risk}% risk detected</div>`;
+            }
+        }
+    }
+    html += '</div>';
+    if(html.includes('risk detected')) {
+        predsDiv.innerHTML = html;
+    } else {
+        predsDiv.innerHTML = '<div style="color:#00c851; font-weight:bold;">✓ All nodes stable - no anomalies predicted</div>';
+    }
+}, 3000);
+</script>
+</body>
+</html>
